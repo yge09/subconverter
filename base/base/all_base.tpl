@@ -6,11 +6,37 @@ allow-lan: {{ default(global.clash.allow_lan, "true") }}
 mode: Rule
 log-level: {{ default(global.clash.log_level, "info") }}
 external-controller: {{ default(global.clash.external_controller, "127.0.0.1:9090") }}
-{% if default(request.clash.dns, "") == "1" %}
 dns:
   enable: true
+  ipv6: true
+  {% if default(request.clash.dns, "") == "1" %}
   listen: :1053
-{% endif %}
+  {% endif %}
+  default-nameserver:
+    - 180.184.1.1
+    - 119.29.29.29
+    - 223.5.5.5
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  nameserver-policy:
+    "+.chylink.xyz":
+      - "tls://112.74.48.57:10853"
+      - "tls://106.15.103.144:10853"
+      - "tls://20.89.110.115:10853"
+  nameserver:
+    - "https://doh.pub/dns-query"
+    - "https://dns.alidns.com/dns-query"
+    - "tls://223.5.5.5:853"
+  fallback:
+    - "https://doh.pub/dns-query"
+    - "https://dns.alidns.com/dns-query"
+    - "https://101.101.101.101/dns-query"
+    - "https://208.67.220.220/dns-query"
+  fallback-filter:
+    geoip: true
+    ipcidr:
+      - 240.0.0.0/4
+      - 0.0.0.0/32
 {% if local.clash.new_field_name == "true" %}
 proxies: ~
 proxy-groups: ~
