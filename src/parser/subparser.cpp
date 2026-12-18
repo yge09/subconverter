@@ -301,6 +301,13 @@ void tuicConstruct(
     node.FastOpen = tribool(fast_open);
 }
 
+static bool isClientFingerprintValue(const std::string &val) {
+    std::string lower = toLower(trim(val));
+    return lower == "chrome" || lower == "firefox" || lower == "safari" || lower == "ios" ||
+           lower == "android" || lower == "edge" || lower == "360" || lower == "qq" ||
+           lower == "random" || lower == "randomized" || lower == "none";
+}
+
 void anytlsConstruct(
     Proxy &node,
     const std::string &group,
@@ -316,7 +323,8 @@ void anytlsConstruct(
     const std::string &min_idle_session,
     tribool tfo,
     tribool scv,
-    const std::string &underlying_proxy
+    const std::string &underlying_proxy,
+    const std::string &client_fingerprint
 ) {
     commonConstruct(node, ProxyType::AnyTLS, group, remarks, server, port, tribool(), tfo, scv, tribool(), underlying_proxy);
     node.Password = password;
@@ -325,6 +333,7 @@ void anytlsConstruct(
         node.Alpn = split(alpn, ",");
     }
     node.Fingerprint = fingerprint;
+    node.ClientFingerprint = client_fingerprint;
     node.IdleSessionCheckInterval = to_int(idle_session_check_interval);
     node.IdleSessionTimeout = to_int(idle_session_timeout);
     node.MinIdleSession = to_int(min_idle_session);
@@ -1396,12 +1405,22 @@ void explodeClash(Node yamlnode, std::vector<Proxy> &nodes)
             else
                 singleproxy["alpn"] >>= alpn;
             singleproxy["fingerprint"] >>= fingerprint;
+            fingerprint = trim(fingerprint);
+            client_fingerprint = trim(client_fingerprint);
+            if (!fingerprint.empty() && isClientFingerprintValue(fingerprint)) {
+                if (client_fingerprint.empty())
+                    client_fingerprint = fingerprint;
+                fingerprint.clear();
+            }
             singleproxy["flow"] >>= flow;
             if (singleproxy["flow"].IsDefined())
                 node.FlowSet = true;
+            tribool support_x25519mlkem768;
             if (singleproxy["reality-opts"].IsDefined()) {
                 singleproxy["reality-opts"]["public-key"] >>= public_key;
                 singleproxy["reality-opts"]["short-id"] >>= short_id;
+                if (singleproxy["reality-opts"]["support-x25519mlkem768"].IsDefined())
+                    support_x25519mlkem768 = safe_as<std::string>(singleproxy["reality-opts"]["support-x25519mlkem768"]);
             }
             switch (hash_(net))
             {
@@ -1456,6 +1475,7 @@ void explodeClash(Node yamlnode, std::vector<Proxy> &nodes)
             else
                 node.TLSSecure = !public_key.empty() || !flow.empty() || !sni.empty();
             node.Edge = edge;
+            node.SupportX25519Mlkem768 = support_x25519mlkem768;
             // Assign new parameters to node for VLESS
             node.IpVersion = ip_version;
             node.EchEnable = ech_enable;
@@ -1868,6 +1888,8 @@ void explodeClash(Node yamlnode, std::vector<Proxy> &nodes)
             group = ANYTLS_DEFAULT_GROUP;
             singleproxy["password"] >>= password;
             singleproxy["sni"] >>= sni;
+            if (sni.empty() && singleproxy["servername"].IsDefined())
+                singleproxy["servername"] >>= sni;
             if (singleproxy["alpn"].IsSequence())
             {
                 string_array alpn_arr;
@@ -1877,14 +1899,31 @@ void explodeClash(Node yamlnode, std::vector<Proxy> &nodes)
             else
                 singleproxy["alpn"] >>= alpn;
             singleproxy["fingerprint"] >>= fingerprint;
+            fingerprint = trim(fingerprint);
+            client_fingerprint = trim(client_fingerprint);
+            if (!fingerprint.empty() && isClientFingerprintValue(fingerprint)) {
+                if (client_fingerprint.empty())
+                    client_fingerprint = fingerprint;
+                fingerprint.clear();
+            }
+            tribool support_x25519mlkem768;
+            if (singleproxy["reality-opts"].IsDefined()) {
+                singleproxy["reality-opts"]["public-key"] >>= public_key;
+                singleproxy["reality-opts"]["short-id"] >>= short_id;
+                if (singleproxy["reality-opts"]["support-x25519mlkem768"].IsDefined())
+                    support_x25519mlkem768 = safe_as<std::string>(singleproxy["reality-opts"]["support-x25519mlkem768"]);
+            }
             singleproxy["idle-session-check-interval"] >>= idle_session_check_interval;
             singleproxy["idle-session-timeout"] >>= idle_session_timeout;
             singleproxy["min-idle-session"] >>= min_idle_session;
-            anytlsConstruct(node, group, ps, server, port, password, sni, alpn, fingerprint, idle_session_check_interval, idle_session_timeout, min_idle_session, tfo, scv, underlying_proxy);
+            anytlsConstruct(node, group, ps, server, port, password, sni, alpn, fingerprint, idle_session_check_interval, idle_session_timeout, min_idle_session, tfo, scv, underlying_proxy, client_fingerprint);
 
             // Assign new parameters to node for AnyTLS
+            node.UDP = udp;
             node.IpVersion = ip_version;
-            node.ClientFingerprint = client_fingerprint;
+            node.PublicKey = public_key;
+            node.ShortID = short_id;
+            node.SupportX25519Mlkem768 = support_x25519mlkem768;
             node.Certificate = certificate;
             node.PrivateKeyPem = private_key_pem;
             break;
@@ -2166,7 +2205,7 @@ void explodeTUIC(std::string tuic, Proxy &node) {
 }
 
 void explodeStdAnyTLS(std::string anytls, Proxy &node) {
-    std::string add, port, password, sni, alpn, fingerprint, remarks, addition, idle_session_check_interval, idle_session_timeout, min_idle_session;
+    std::string add, port, password, sni, alpn, fingerprint, client_fingerprint, public_key, short_id, remarks, addition, idle_session_check_interval, idle_session_timeout, min_idle_session;
     tribool tfo, scv;
 
     anytls = anytls.substr(9); // 去除 anytls://
@@ -2184,6 +2223,9 @@ void explodeStdAnyTLS(std::string anytls, Proxy &node) {
         anytls.erase(pos);
     }
 
+    if (!anytls.empty() && anytls.back() == '/')
+        anytls.pop_back();
+
     // 支持 user:pass@host:port
     if (strFind(anytls, "@")) {
         if (regGetMatch(anytls, R"(^(.*?)@(.*?):(\d+)$)", 4, 0, &password, &add, &port))
@@ -2197,11 +2239,32 @@ void explodeStdAnyTLS(std::string anytls, Proxy &node) {
     }
 
     // 其他参数
-    sni = getUrlArg(addition, "sni");
+    sni = trim(urlDecode(getUrlArg(addition, "sni")));
     if (sni.empty())
-        sni = getUrlArg(addition, "peer");
+        sni = trim(urlDecode(getUrlArg(addition, "peer")));
     alpn = urlDecode(getUrlArg(addition, "alpn"));
-    fingerprint = urlDecode(getUrlArg(addition, "hpkp"));
+    fingerprint = trim(urlDecode(getUrlArg(addition, "hpkp")));
+    if (fingerprint.empty())
+        fingerprint = trim(urlDecode(getUrlArg(addition, "pinSHA256")));
+    if (fingerprint.empty())
+        fingerprint = trim(urlDecode(getUrlArg(addition, "pcs")));
+    client_fingerprint = trim(urlDecode(getUrlArg(addition, "fp")));
+    if (client_fingerprint.empty())
+        client_fingerprint = trim(urlDecode(getUrlArg(addition, "client-fingerprint")));
+    std::string fp_arg = trim(urlDecode(getUrlArg(addition, "fingerprint")));
+    if (!fp_arg.empty()) {
+        if (isClientFingerprintValue(fp_arg)) {
+            if (client_fingerprint.empty())
+                client_fingerprint = fp_arg;
+        } else {
+            if (fingerprint.empty())
+                fingerprint = fp_arg;
+        }
+    }
+    public_key = trim(urlDecode(replaceAllDistinct(getUrlArg(addition, "pbk"), "+", "%2B")));
+    short_id = trim(urlDecode(getUrlArg(addition, "sid")));
+    tribool support_x25519mlkem768 = tribool(getUrlArg(addition, "support-x25519mlkem768"));
+    tribool udp = tribool(getUrlArg(addition, "udp"));
     tfo = tribool(getUrlArg(addition, "tfo"));
     std::string insecure_val = getUrlArg(addition, "insecure");
     if (insecure_val.empty())
@@ -2211,7 +2274,11 @@ void explodeStdAnyTLS(std::string anytls, Proxy &node) {
     if (remarks.empty())
         remarks = add + ":" + port;
 
-    anytlsConstruct(node, "AnyTLS", remarks, add, port, urlDecode(password), sni, alpn, fingerprint, idle_session_check_interval, idle_session_timeout, min_idle_session, tfo, scv, "");
+    anytlsConstruct(node, "AnyTLS", remarks, add, port, urlDecode(password), sni, alpn, fingerprint, idle_session_check_interval, idle_session_timeout, min_idle_session, tfo, scv, "", client_fingerprint);
+    node.UDP = udp;
+    node.PublicKey = public_key;
+    node.ShortID = short_id;
+    node.SupportX25519Mlkem768 = support_x25519mlkem768;
 }
 
 void explodeAnyTLS(std::string anytls, Proxy &node) {
@@ -2227,7 +2294,7 @@ void explodeAnyTLS(std::string anytls, Proxy &node) {
 
 void explodeStdVLESS(std::string vless, Proxy &node) {
     std::string add, port, uuid, sni, alpn, net = "tcp", type, mode, host, path, fingerprint, client_fingerprint, encryption, remarks, addition, flow, xtls, public_key, short_id, security, tls;
-    tribool tfo, scv;
+    tribool tfo, scv, support_x25519mlkem768;
     std::string decoded, userinfo, hostinfo;
     string_array user_parts;
 
@@ -2288,8 +2355,24 @@ void explodeStdVLESS(std::string vless, Proxy &node) {
         if (net.empty())
             net = "tcp";
         alpn = urlDecode(getUrlArg(addition, "alpn"));
-        fingerprint = urlDecode(getUrlArg(addition, "hpkp"));
-        client_fingerprint = urlDecode(getUrlArg(addition, "fp"));
+        fingerprint = trim(urlDecode(getUrlArg(addition, "hpkp")));
+        if (fingerprint.empty())
+            fingerprint = trim(urlDecode(getUrlArg(addition, "pinSHA256")));
+        if (fingerprint.empty())
+            fingerprint = trim(urlDecode(getUrlArg(addition, "pcs")));
+        client_fingerprint = trim(urlDecode(getUrlArg(addition, "fp")));
+        if (client_fingerprint.empty())
+            client_fingerprint = trim(urlDecode(getUrlArg(addition, "client-fingerprint")));
+        std::string fp_arg = trim(urlDecode(getUrlArg(addition, "fingerprint")));
+        if (!fp_arg.empty()) {
+            if (isClientFingerprintValue(fp_arg)) {
+                if (client_fingerprint.empty())
+                    client_fingerprint = fp_arg;
+            } else {
+                if (fingerprint.empty())
+                    fingerprint = fp_arg;
+            }
+        }
         encryption = urlDecode(getUrlArg(addition, "encryption"));
         flow = trim(urlDecode(getUrlArg(addition, "flow")));
         xtls = getUrlArg(addition, "xtls");
@@ -2297,6 +2380,7 @@ void explodeStdVLESS(std::string vless, Proxy &node) {
         security = toLower(trim(getUrlArg(addition, "security")));
         tls = toLower(trim(getUrlArg(addition, "tls")));
         short_id = trim(urlDecode(getUrlArg(addition, "sid")));
+        support_x25519mlkem768 = tribool(getUrlArg(addition, "support-x25519mlkem768"));
         tfo = tribool(getUrlArg(addition, "tfo"));
         std::string insecure_val = getUrlArg(addition, "insecure");
         if (insecure_val.empty())
@@ -2356,6 +2440,7 @@ void explodeStdVLESS(std::string vless, Proxy &node) {
         node.VlessEncryption = encryption;
     if (!flow.empty())
         node.FlowSet = true;
+    node.SupportX25519Mlkem768 = support_x25519mlkem768;
 }
 
 void explodeVLESS(std::string vless, Proxy &node) {
@@ -2835,7 +2920,7 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
             if(port == "0")
                 continue;
 
-            std::string sni, flow, public_key, short_id, alpn, mode = "gun", fingerprint, vless_encryption;
+            std::string sni, flow, public_key, short_id, alpn, mode = "gun", fingerprint, client_fingerprint, vless_encryption;
             bool vless_tls = false;
             net = "tcp";
             uint32_t start_idx = 3;
@@ -2938,6 +3023,11 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                 case "tls-cert-sha256"_hash:
                     fingerprint = itemVal;
                     break;
+                case "client-fingerprint"_hash:
+                case "fp"_hash:
+                case "utls-fingerprint"_hash:
+                    client_fingerprint = trimQuote(itemVal);
+                    break;
                 case "udp-relay"_hash:
                 case "udp"_hash:
                     udp = itemVal;
@@ -2960,7 +3050,7 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
             if(id.empty())
                 continue;
 
-            vlessConstruct(node, VLESS_DEFAULT_GROUP, remarks, server, port, id, sni, alpn, "", net, mode, host, path, fingerprint, flow, "", public_key, short_id, "", udp, tfo, scv, underlying_proxy);
+            vlessConstruct(node, VLESS_DEFAULT_GROUP, remarks, server, port, id, sni, alpn, "", net, mode, host, path, fingerprint, flow, "", public_key, short_id, client_fingerprint, udp, tfo, scv, underlying_proxy);
             node.TLSSecure = vless_tls;
             node.Edge = edge;
             if(!vless_encryption.empty())
@@ -3105,7 +3195,7 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
             if(port == "0")
                 continue;
 
-            std::string sni, alpn, fingerprint, idle_timeout, short_id;
+            std::string sni, alpn, fingerprint, client_fingerprint, idle_timeout, short_id;
             uint32_t start_idx = 3;
             if(configs.size() >= 4 && configs[3].find('=') == std::string::npos)
             {
@@ -3134,6 +3224,11 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                 case "tls-cert-sha256"_hash:
                     fingerprint = itemVal;
                     break;
+                case "client-fingerprint"_hash:
+                case "fp"_hash:
+                case "utls-fingerprint"_hash:
+                    client_fingerprint = trimQuote(itemVal);
+                    break;
                 case "public-key"_hash:
                     public_key = trimQuote(itemVal);
                     break;
@@ -3146,7 +3241,12 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                 case "skip-cert-verify"_hash:
                     scv = itemVal;
                     break;
+                case "udp"_hash:
+                case "udp-relay"_hash:
+                    udp = itemVal;
+                    break;
                 case "tfo"_hash:
+                case "fast-open"_hash:
                     tfo = itemVal;
                     break;
                 case "underlying-proxy"_hash:
@@ -3156,7 +3256,8 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                     break;
                 }
             }
-            anytlsConstruct(node, ANYTLS_DEFAULT_GROUP, remarks, server, port, password, sni, alpn, fingerprint, "", idle_timeout, "", tfo, scv, underlying_proxy);
+            anytlsConstruct(node, ANYTLS_DEFAULT_GROUP, remarks, server, port, password, sni, alpn, fingerprint, "", idle_timeout, "", tfo, scv, underlying_proxy, client_fingerprint);
+            node.UDP = udp;
             node.PublicKey = public_key;
             node.ShortID = short_id;
             break;
@@ -3412,7 +3513,7 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                 if(port == "0")
                     continue;
                 net = "tcp";
-                std::string sni, flow, short_id;
+                std::string sni, flow, short_id, fingerprint, client_fingerprint;
                 bool vless_tls = false;
 
                 for(i = 1; i < configs.size(); i++)
@@ -3465,6 +3566,14 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                     case "vless-flow"_hash:
                         flow = itemVal;
                         break;
+                    case "tls-cert-sha256"_hash:
+                    case "tls-pubkey-sha256"_hash:
+                        fingerprint = itemVal;
+                        break;
+                    case "client-fingerprint"_hash:
+                    case "fp"_hash:
+                        client_fingerprint = itemVal;
+                        break;
                     case "udp-relay"_hash:
                         udp = itemVal;
                         break;
@@ -3484,7 +3593,7 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                 if(remarks.empty())
                     remarks = server + ":" + port;
 
-                vlessConstruct(node, VLESS_DEFAULT_GROUP, remarks, server, port, id, sni, "", "", net, "gun", host, path, "", flow, "", public_key, short_id, "", udp, tfo, scv, underlying_proxy);
+                vlessConstruct(node, VLESS_DEFAULT_GROUP, remarks, server, port, id, sni, "", "", net, "gun", host, path, fingerprint, flow, "", public_key, short_id, client_fingerprint, udp, tfo, scv, underlying_proxy);
                 node.TLSSecure = vless_tls;
                 if(!flow.empty())
                     node.FlowSet = true;
@@ -3497,7 +3606,7 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                 port = trim(configs[0].substr(configs[0].rfind(':') + 1));
                 if(port == "0")
                     continue;
-                std::string sni, fingerprint, short_id;
+                std::string sni, fingerprint, client_fingerprint, short_id;
                 for(i = 1; i < configs.size(); i++)
                 {
                     vArray = split(trim(configs[i]), "=");
@@ -3520,6 +3629,10 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                     case "tls-cert-sha256"_hash:
                     case "tls-pubkey-sha256"_hash:
                         fingerprint = itemVal;
+                        break;
+                    case "client-fingerprint"_hash:
+                    case "fp"_hash:
+                        client_fingerprint = itemVal;
                         break;
                     case "reality-base64-pubkey"_hash:
                         public_key = itemVal;
@@ -3545,7 +3658,7 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                 }
                 if(remarks.empty())
                     remarks = server + ":" + port;
-                anytlsConstruct(node, ANYTLS_DEFAULT_GROUP, remarks, server, port, password, sni, "", fingerprint, "", "", "", tfo, scv, underlying_proxy);
+                anytlsConstruct(node, ANYTLS_DEFAULT_GROUP, remarks, server, port, password, sni, "", fingerprint, "", "", "", tfo, scv, underlying_proxy, client_fingerprint);
                 node.PublicKey = public_key;
                 node.ShortID = short_id;
                 node.UDP = udp;

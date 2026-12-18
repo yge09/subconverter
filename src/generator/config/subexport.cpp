@@ -638,6 +638,19 @@ void proxyToClash(std::vector<Proxy> &nodes, YAML::Node &yamlnode, const ProxyGr
                 singleproxy["alpn"] = x.Alpn;
             if (!x.Fingerprint.empty())
                 singleproxy["fingerprint"] = x.Fingerprint;
+            if (!x.PublicKey.empty()) {
+                singleproxy["reality-opts"]["public-key"] = x.PublicKey;
+                if (!x.ShortID.empty()) {
+                    singleproxy["reality-opts"]["short-id"] = x.ShortID;
+                    singleproxy["reality-opts"]["short-id"].SetTag("str");
+                }
+                if (!x.SupportX25519Mlkem768.is_undef())
+                    singleproxy["reality-opts"]["support-x25519mlkem768"] = x.SupportX25519Mlkem768.get();
+            }
+            if (!x.ClientFingerprint.empty())
+                singleproxy["client-fingerprint"] = x.ClientFingerprint;
+            else
+                singleproxy["client-fingerprint"] = "chrome";
             if (x.IdleSessionCheckInterval != 0)
                 singleproxy["idle-session-check-interval"] = x.IdleSessionCheckInterval;
             if (x.IdleSessionTimeout != 0)
@@ -663,7 +676,7 @@ void proxyToClash(std::vector<Proxy> &nodes, YAML::Node &yamlnode, const ProxyGr
                 singleproxy["servername"] = x.SNI;
             if (!x.Alpn.empty())
                 singleproxy["alpn"] = x.Alpn;
-            if (!x.VlessEncryption.empty())
+            if (!x.VlessEncryption.empty() && x.VlessEncryption != "none")
                 singleproxy["encryption"] = x.VlessEncryption;
 
             switch(hash_(x.TransferProtocol))
@@ -742,15 +755,19 @@ void proxyToClash(std::vector<Proxy> &nodes, YAML::Node &yamlnode, const ProxyGr
             if (!x.PublicKey.empty()) {
                 singleproxy["reality-opts"]["public-key"] = x.PublicKey;
                 singleproxy["reality-opts"]["short-id"] = x.ShortID;
+                if (!x.ShortID.empty())
+                    singleproxy["reality-opts"]["short-id"].SetTag("str");
+                if (!x.SupportX25519Mlkem768.is_undef())
+                    singleproxy["reality-opts"]["support-x25519mlkem768"] = x.SupportX25519Mlkem768.get();
                 if (!x.ClientFingerprint.empty()) {
                     singleproxy["client-fingerprint"] = x.ClientFingerprint;
-                } else if (!x.Fingerprint.empty()) {
-                    singleproxy["client-fingerprint"] = x.Fingerprint;
                 } else {
                     singleproxy["client-fingerprint"] = "chrome";
                 }
             } else if (!x.ClientFingerprint.empty()) {
                 singleproxy["client-fingerprint"] = x.ClientFingerprint;
+            } else if (x.TLSSecure) {
+                singleproxy["client-fingerprint"] = "chrome";
             }
             if (!scv.is_undef())
                 singleproxy["skip-cert-verify"] = scv.get();
@@ -1590,6 +1607,8 @@ std::string proxyToSingle(std::vector<Proxy> &nodes, int types, extra_settings &
                 proxyStr += "&security=reality&pbk=" + urlEncode(x.PublicKey);
                 if(!x.ShortID.empty())
                     proxyStr += "&sid=" + urlEncode(x.ShortID);
+                if(!x.SupportX25519Mlkem768.is_undef() && x.SupportX25519Mlkem768.get())
+                    proxyStr += "&support-x25519mlkem768=true";
             }
             else if(tlssecure)
             {
@@ -1609,6 +1628,10 @@ std::string proxyToSingle(std::vector<Proxy> &nodes, int types, extra_settings &
                 proxyStr += "&flow=" + urlEncode(vless_flow);
             if(!x.ClientFingerprint.empty())
                 proxyStr += "&fp=" + urlEncode(x.ClientFingerprint);
+            else if(!x.PublicKey.empty() || tlssecure)
+                proxyStr += "&fp=chrome";
+            if(!x.Fingerprint.empty())
+                proxyStr += "&hpkp=" + urlEncode(x.Fingerprint);
             if(!x.Alpn.empty())
                 proxyStr += "&alpn=" + urlEncode(join(x.Alpn, ","));
             if(vless_net == "ws" || vless_net == "http" || vless_net == "h2")
@@ -1675,8 +1698,20 @@ std::string proxyToSingle(std::vector<Proxy> &nodes, int types, extra_settings &
                 proxyStr += "&sni=" + urlEncode(x.SNI);
             if(!x.Alpn.empty())
                 proxyStr += "&alpn=" + urlEncode(join(x.Alpn, ","));
+            if(!x.ClientFingerprint.empty())
+                proxyStr += "&fp=" + urlEncode(x.ClientFingerprint);
+            else
+                proxyStr += "&fp=chrome";
             if(!x.Fingerprint.empty())
                 proxyStr += "&hpkp=" + urlEncode(x.Fingerprint);
+            if(!x.PublicKey.empty())
+            {
+                proxyStr += "&pbk=" + urlEncode(x.PublicKey);
+                if(!x.ShortID.empty())
+                    proxyStr += "&sid=" + urlEncode(x.ShortID);
+                if(!x.SupportX25519Mlkem768.is_undef() && x.SupportX25519Mlkem768.get())
+                    proxyStr += "&support-x25519mlkem768=true";
+            }
             proxyStr += "#" + urlEncode(remark);
             break;
         }
@@ -3479,6 +3514,21 @@ void proxyToSingBox(std::vector<Proxy> &nodes, rapidjson::Document &json, std::v
                         alpn.PushBack(rapidjson::StringRef(item.c_str()), allocator);
                     tls.AddMember("alpn", alpn, allocator);
                 }
+                if (!x.PublicKey.empty()) {
+                    rapidjson::Value reality(rapidjson::kObjectType);
+                    reality.AddMember("enabled", true, allocator);
+                    reality.AddMember("public_key", rapidjson::StringRef(x.PublicKey.c_str()), allocator);
+                    if (!x.ShortID.empty())
+                        reality.AddMember("short_id", rapidjson::StringRef(x.ShortID.c_str()), allocator);
+                    tls.AddMember("reality", reality, allocator);
+                }
+                std::string anytls_fp = !x.ClientFingerprint.empty() ? x.ClientFingerprint : "chrome";
+                if (anytls_fp != "none") {
+                    rapidjson::Value utls(rapidjson::kObjectType);
+                    utls.AddMember("enabled", true, allocator);
+                    utls.AddMember("fingerprint", rapidjson::Value(anytls_fp.c_str(), allocator), allocator);
+                    tls.AddMember("utls", utls, allocator);
+                }
                 proxy.AddMember("tls", tls, allocator);
                 break;
             }
@@ -3525,13 +3575,14 @@ void proxyToSingBox(std::vector<Proxy> &nodes, rapidjson::Document &json, std::v
 
                         rapidjson::Value utls(rapidjson::kObjectType);
                         utls.AddMember("enabled", true, allocator);
-                        std::string fp = !x.ClientFingerprint.empty() ? x.ClientFingerprint : "chrome";
+                        std::string fp = (!x.ClientFingerprint.empty() && x.ClientFingerprint != "none") ? x.ClientFingerprint : "chrome";
                         utls.AddMember("fingerprint", rapidjson::Value(fp.c_str(), allocator), allocator);
                         tls.AddMember("utls", utls, allocator);
-                    } else if (!x.ClientFingerprint.empty()) {
+                    } else if (x.ClientFingerprint != "none") {
                         rapidjson::Value utls(rapidjson::kObjectType);
                         utls.AddMember("enabled", true, allocator);
-                        utls.AddMember("fingerprint", rapidjson::StringRef(x.ClientFingerprint.c_str()), allocator);
+                        std::string fp = !x.ClientFingerprint.empty() ? x.ClientFingerprint : "chrome";
+                        utls.AddMember("fingerprint", rapidjson::Value(fp.c_str(), allocator), allocator);
                         tls.AddMember("utls", utls, allocator);
                     }
 

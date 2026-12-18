@@ -124,7 +124,8 @@ void anytlsConstruct(
         const std::string &min_idle_session,
         tribool tfo,
         tribool scv,
-        const std::string &underlying_proxy = ""
+        const std::string &underlying_proxy = "",
+        const std::string &client_fingerprint = ""
 );
 
 void vlessConstruct(
