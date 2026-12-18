@@ -659,6 +659,7 @@ void proxyToClash(std::vector<Proxy> &nodes, YAML::Node &yamlnode, const ProxyGr
                 singleproxy["min-idle-session"] = x.MinIdleSession;
             if (!scv.is_undef())
                 singleproxy["skip-cert-verify"] = scv.get();
+            tfo = tribool();
             break;
         case ProxyType::VLESS:
             singleproxy["type"] = "vless";
@@ -1284,6 +1285,7 @@ std::string proxyToSurge(std::vector<Proxy> &nodes, const std::string &base_conf
             if(!x.Fingerprint.empty())
                 proxy += ", server-cert-fingerprint-sha256=" + x.Fingerprint;
             udp = tribool(); // Surge AnyTLS 原生支持 UDP
+            tfo = tribool();
             break;
         }
         case ProxyType::VLESS:
@@ -3530,6 +3532,7 @@ void proxyToSingBox(std::vector<Proxy> &nodes, rapidjson::Document &json, std::v
                     tls.AddMember("utls", utls, allocator);
                 }
                 proxy.AddMember("tls", tls, allocator);
+                tfo = tribool();
                 break;
             }
 
