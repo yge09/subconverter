@@ -1,23 +1,55 @@
 {% if request.target == "clash" or request.target == "clashr" %}
 
-port: {{ default(global.clash.http_port, "7890") }}
-socks-port: {{ default(global.clash.socks_port, "7891") }}
+mixed-port: {{ default(global.clash.http_port, "7890") }}
 allow-lan: {{ default(global.clash.allow_lan, "true") }}
-mode: Rule
+bind-address: "*"
+mode: rule
 log-level: {{ default(global.clash.log_level, "info") }}
 external-controller: {{ default(global.clash.external_controller, "127.0.0.1:9090") }}
+unified-delay: true
+tcp-concurrent: true
+find-process-mode: strict
+keep-alive-interval: 30
 dns:
   enable: true
   ipv6: true
   {% if default(request.clash.dns, "") == "1" %}
   listen: :1053
   {% endif %}
+  use-hosts: true
   default-nameserver:
     - 180.184.1.1
     - 119.29.29.29
     - 223.5.5.5
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+    - "*.lan"
+    - "*.local"
+    - "*.localdomain"
+    - "*.example"
+    - "*.invalid"
+    - "*.localhost"
+    - "*.test"
+    - "*.home.arpa"
+    - "time.*.com"
+    - "time.*.gov"
+    - "time.*.edu.cn"
+    - "time.*.apple.com"
+    - "ntp.*.com"
+    - "*.ntp.org.cn"
+    - "+.pool.ntp.org"
+    - "localhost.ptlogin2.qq.com"
+    - "localhost.sec.qq.com"
+    - "localhost.work.weixin.qq.com"
+    - "+.msftconnecttest.com"
+    - "+.msftncsi.com"
+    - "captive.apple.com"
+    - "connectivitycheck.gstatic.com"
+    - "stun.*.*"
+    - "stun.*.*.*"
+    - "+.stun.*.*"
+    - "+.stun.*.*.*"
   nameserver-policy:
     "+.chylink.xyz":
       - "tls://112.74.48.57:10853"
@@ -37,6 +69,20 @@ dns:
     ipcidr:
       - 240.0.0.0/4
       - 0.0.0.0/32
+sniffer:
+  enable: true
+  parse-pure-ip: true
+  sniff:
+    HTTP:
+      ports: [80, 8080-8880]
+      override-destination: true
+    TLS:
+      ports: [443, 8443]
+    QUIC:
+      ports: [443, 8443]
+  skip-domain:
+    - "Mijia Cloud"
+    - "+.push.apple.com"
 {% if local.clash.new_field_name == "true" %}
 proxies: ~
 proxy-groups: ~
@@ -52,14 +98,18 @@ Rule: ~
 
 [General]
 loglevel = notify
+ipv6 = false
 bypass-system = true
 skip-proxy = 127.0.0.1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,100.64.0.0/10,localhost,*.local,e.crashlytics.com,captive.apple.com,::ffff:0:0:0:0/1,::ffff:128:0:0:0/1
-#DNS设置或根据自己网络情况进行相应设置
 bypass-tun = 192.168.0.0/16,10.0.0.0/8,172.16.0.0/12
-dns-server = 119.29.29.29,223.5.5.5
+dns-server = 119.29.29.29, 223.5.5.5
+encrypted-dns-server = https://223.5.5.5/dns-query, https://doh.pub/dns-query
+internet-test-url = http://www.gstatic.com/generate_204
+proxy-test-url = http://cp.cloudflare.com/generate_204
+test-timeout = 3
 
-[Script]
-http-request https?:\/\/.*\.iqiyi\.com\/.*authcookie= script-path=https://raw.githubusercontent.com/NobyDa/Script/master/iQIYI-DailyBonus/iQIYI.js
+[Host]
+*.chylink.xyz = server:tls://112.74.48.57:10853
 
 {% endif %}
 {% if request.target == "loon" %}
@@ -126,6 +176,7 @@ ssid-trigger = "Ccccccc":DIRECT,"cellular":RULE,"default":RULE
 [Rewrite]
 
 [Host]
+*.chylink.xyz = server:tls://112.74.48.57:10853
 
 [Script]
 # 多看阅读  (By @chavyleung)
@@ -309,8 +360,13 @@ enhanced-mode-by-rule = true
             },
             {
                 "tag": "dns_direct",
-                "address": "h3://dns.alidns.com/dns-query",
+                "address": "https://223.5.5.5/dns-query",
                 "address_resolver": "dns_resolver",
+                "detour": "DIRECT"
+            },
+            {
+                "tag": "dns_chylink",
+                "address": "tls://112.74.48.57:10853",
                 "detour": "DIRECT"
             },
             {
@@ -323,11 +379,17 @@ enhanced-mode-by-rule = true
                 "detour": "DIRECT"
             },
             {
-                "tag": "block",
+                "tag": "dns_block",
                 "address": "rcode://success"
             }
         ],
         "rules": [
+            {
+                "domain_suffix": [
+                    "chylink.xyz"
+                ],
+                "server": "dns_chylink"
+            },
             {
                 "outbound": [
                     "any"
