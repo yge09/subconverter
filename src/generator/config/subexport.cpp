@@ -642,7 +642,7 @@ void proxyToClash(std::vector<Proxy> &nodes, YAML::Node &yamlnode, const ProxyGr
                 singleproxy["reality-opts"]["public-key"] = x.PublicKey;
                 if (!x.ShortID.empty()) {
                     singleproxy["reality-opts"]["short-id"] = x.ShortID;
-                    singleproxy["reality-opts"]["short-id"].SetTag("str");
+                    singleproxy["reality-opts"]["short-id"].SetTag("!");
                 }
                 if (!x.SupportX25519Mlkem768.is_undef())
                     singleproxy["reality-opts"]["support-x25519mlkem768"] = x.SupportX25519Mlkem768.get();
@@ -757,7 +757,7 @@ void proxyToClash(std::vector<Proxy> &nodes, YAML::Node &yamlnode, const ProxyGr
                 singleproxy["reality-opts"]["public-key"] = x.PublicKey;
                 singleproxy["reality-opts"]["short-id"] = x.ShortID;
                 if (!x.ShortID.empty())
-                    singleproxy["reality-opts"]["short-id"].SetTag("str");
+                    singleproxy["reality-opts"]["short-id"].SetTag("!");
                 if (!x.SupportX25519Mlkem768.is_undef())
                     singleproxy["reality-opts"]["support-x25519mlkem768"] = x.SupportX25519Mlkem768.get();
                 if (!x.ClientFingerprint.empty()) {

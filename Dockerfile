@@ -1,10 +1,10 @@
-FROM alpine:3.16 AS builder
-LABEL maintainer="feisan"
+FROM alpine:3.20 AS builder
+LABEL maintainer="yge09"
 ARG THREADS="4"
 
 WORKDIR /
 RUN set -xe && \
-    apk add --no-cache --virtual .build-tools git g++ build-base linux-headers cmake python3 && \
+    apk add --no-cache --virtual .build-tools git g++ build-base linux-headers cmake python3 py3-gitpython && \
     apk add --no-cache --virtual .build-deps curl-dev rapidjson-dev pcre2-dev yaml-cpp-dev && \
     git clone --no-checkout https://github.com/ftk/quickjspp.git && \
     cd quickjspp && \
@@ -39,18 +39,16 @@ RUN set -xe && \
 # Copy local source instead of cloning from GitHub
 COPY . /subconverter
 WORKDIR /subconverter
-RUN python3 -m ensurepip && \
-    python3 -m pip install gitpython && \
-    python3 scripts/update_rules.py -c scripts/rules_config.conf && \
+RUN python3 scripts/update_rules.py -c scripts/rules_config.conf && \
     cmake -DCMAKE_BUILD_TYPE=Release . && \
     make -j $THREADS
 
 # build final image
-FROM alpine:3.16
-RUN apk add --no-cache --virtual subconverter-deps pcre2 libcurl yaml-cpp
+FROM alpine:3.20
+RUN apk add --no-cache --virtual subconverter-deps pcre2 libcurl yaml-cpp libstdc++ tzdata
 COPY --from=builder /subconverter/subconverter /usr/bin/
 COPY --from=builder /subconverter/base /base/
-ENV TZ=Africa/Abidjan
+ENV TZ=Asia/Shanghai
 RUN ln -sf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
 WORKDIR /base
 CMD subconverter
