@@ -221,6 +221,12 @@ struct Proxy
     String TrojanSsMethod;
     String TrojanSsPassword;
 
+    // Surge 6+ additional options
+    String RealityMldsa65Verify;         // VLESS REALITY ML-DSA-65 public key (pqv / reality-mldsa65-verify)
+    String ServerCertVerifyName;         // TLS independent cert verify hostname (vcn / server-cert-verify-name)
+    String XhttpMode;                    // VLESS XHTTP mode: auto / packet-up / stream-up / stream-one
+    String SnellMode;                    // Snell v6 mode: default / unshaped / unsafe-raw
+
 };
 
 #define SS_DEFAULT_GROUP "SSProvider"
