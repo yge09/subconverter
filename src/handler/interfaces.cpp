@@ -74,11 +74,14 @@ const std::vector<UAProfile> UAMatchList = {
     {"Qv2ray","","","v2ray"},
     {"Shadowrocket","","","mixed"},
     {"Surfboard","","","surfboard"},
+    {"Surge","\\/([0-9.]+).*Mac","6.0","surge",false,6}, /// Surge Mac 6+
     {"Surge","\\/([0-9.]+).*x86","906","surge",false,4}, /// Surge for Mac (supports VMess)
     {"Surge","\\/([0-9.]+).*x86","368","surge",false,3}, /// Surge for Mac (supports new rule types and Shadowsocks without plugin)
+    {"Surge","\\/([0-9.]+)","3500","surge",false,6}, /// Surge iOS 6+
+    {"Surge","\\/([0-9.]+)","2000","surge",false,5}, /// Surge iOS 5+
     {"Surge","\\/([0-9.]+)","1419","surge",false,4}, /// Surge iOS 4 (first version)
     {"Surge","\\/([0-9.]+)","900","surge",false,3}, /// Surge iOS 3 (approx)
-    {"Surge","","","surge",false,2}, /// any version of Surge as fallback
+    {"Surge","","","surge",false,6}, /// fallback to latest Surge 6
     {"Trojan-Qt5","","","trojan"},
     {"V2rayU","","","v2ray"},
     {"V2RayX","","","v2ray"}
@@ -306,7 +309,7 @@ std::string subconverter(RESPONSE_CALLBACK_ARGS)
 
     std::string argTarget = getUrlArg(argument, "target"), argSurgeVer = getUrlArg(argument, "ver");
     tribool argClashNewField = getUrlArg(argument, "new_name");
-    int intSurgeVer = !argSurgeVer.empty() ? to_int(argSurgeVer, 3) : 3;
+    int intSurgeVer = !argSurgeVer.empty() ? to_int(argSurgeVer, 6) : 6;
     if(argTarget == "auto")
         matchUserAgent(request.headers["User-Agent"], argTarget, argClashNewField, intSurgeVer);
 
