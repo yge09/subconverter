@@ -1075,10 +1075,10 @@ void explodeTrojan(std::string trojan, Proxy &node)
     }
     // support the trojan link format used by v2rayN and X-ui.
     // format: trojan://{password}@{server}:{port}?type=ws&security=tls&path={path (urlencoded)}&sni={host}#{name}
-    else if(getUrlArg(addition, "type") == "ws")
+    else if(getUrlArg(addition, "type") == "ws" || getUrlArg(addition, "type") == "httpupgrade")
     {
         path = urlDecode(getUrlArg(addition, "path"));
-        std::string ws_host = getUrlArg(addition, "host");
+        std::string ws_host = urlDecode(getUrlArg(addition, "host"));
         if(!ws_host.empty())
             host = ws_host;
         network = "ws";
@@ -1097,6 +1097,27 @@ void explodeTrojan(std::string trojan, Proxy &node)
     trojanConstruct(node, group, remark, server, port, psk, network, host, path, true, tribool(), tfo, scv);
     if(!sni.empty())
         node.SNI = sni;
+    if(getUrlArg(addition, "type") == "httpupgrade")
+        node.V2rayHttpUpgrade = true;
+    std::string alpn = urlDecode(getUrlArg(addition, "alpn"));
+    if(!alpn.empty())
+        node.Alpn = split(alpn, ",");
+    std::string fp = trim(urlDecode(getUrlArg(addition, "fp")));
+    if(fp.empty())
+        fp = trim(urlDecode(getUrlArg(addition, "client-fingerprint")));
+    if(!fp.empty())
+        node.ClientFingerprint = fp;
+    std::string pcs = trim(urlDecode(getUrlArg(addition, "pcs")));
+    if(pcs.empty())
+        pcs = trim(urlDecode(getUrlArg(addition, "pinSHA256")));
+    if(!pcs.empty())
+        node.Fingerprint = pcs;
+    std::string vcn = trim(urlDecode(getUrlArg(addition, "vcn")));
+    if(!vcn.empty())
+        node.ServerCertVerifyName = vcn;
+    std::string ech = trim(urlDecode(replaceAllDistinct(getUrlArg(addition, "ech"), "+", "%2B")));
+    if(!ech.empty())
+        node.EchConfig = ech;
 }
 
 void explodeQuan(const std::string &quan, Proxy &node)
@@ -1462,6 +1483,16 @@ void explodeClash(Node yamlnode, std::vector<Proxy> &nodes)
                     singleproxy["quic-opts"]["security"] >>= host;
                     singleproxy["quic-opts"]["key"] >>= path;
                     break;
+                case "xhttp"_hash:
+                case "splithttp"_hash:
+                    net = "xhttp";
+                    if (singleproxy["xhttp-opts"].IsDefined())
+                    {
+                        singleproxy["xhttp-opts"]["path"] >>= path;
+                        singleproxy["xhttp-opts"]["host"] >>= host;
+                        singleproxy["xhttp-opts"]["mode"] >>= node.XhttpMode;
+                    }
+                    break;
                 default:
                     singleproxy["host"] >>= host;
                     singleproxy["path"] >>= path;
@@ -1476,6 +1507,8 @@ void explodeClash(Node yamlnode, std::vector<Proxy> &nodes)
                 node.TLSSecure = !public_key.empty() || !flow.empty() || !sni.empty();
             node.Edge = edge;
             node.SupportX25519Mlkem768 = support_x25519mlkem768;
+            if (singleproxy["reality-opts"].IsDefined())
+                singleproxy["reality-opts"]["mldsa65-verify"] >>= node.RealityMldsa65Verify;
             // Assign new parameters to node for VLESS
             node.IpVersion = ip_version;
             node.EchEnable = ech_enable;
@@ -1741,6 +1774,7 @@ void explodeClash(Node yamlnode, std::vector<Proxy> &nodes)
             singleproxy["version"] >>= aid;
 
             snellConstruct(node, group, ps, server, port, password, obfs, host, to_int(aid, 0), udp, tfo, scv, underlying_proxy);
+            singleproxy["mode"] >>= node.SnellMode;
             break;
         case "wireguard"_hash:
             group = WG_DEFAULT_GROUP;
@@ -2112,12 +2146,20 @@ void explodeStdHysteria2(std::string hysteria2, Proxy &node) {
     ports = getUrlArg(addition, "mport");
 
     fingerprint = getUrlArg(addition, "pinSHA256");
+    if (fingerprint.empty())
+        fingerprint = trim(urlDecode(getUrlArg(addition, "pcs")));
+    std::string vcn = trim(urlDecode(getUrlArg(addition, "vcn")));
+    std::string ech = trim(urlDecode(replaceAllDistinct(getUrlArg(addition, "ech"), "+", "%2B")));
     if (remarks.empty())
         remarks = add + ":" + port;
 
     hysteria2Construct(node, HYSTERIA2_DEFAULT_GROUP, remarks, add, port, ports, up, down, password, obfs, obfs_password, sni, fingerprint, alpn, "", "", "", "", tribool(), tribool(), scv, "");
     if (!ports.empty())
         node.Mport = ports;
+    if (!vcn.empty())
+        node.ServerCertVerifyName = vcn;
+    if (!ech.empty())
+        node.EchConfig = ech;
     return;
 }
 
@@ -2191,6 +2233,20 @@ void explodeStdTuic(std::string tuic, Proxy &node) {
     tuicConstruct(node, TUIC_DEFAULT_GROUP, remarks, add, port, uuid, urlDecode(password), ip, heartbeat_interval, alpn,
                   disable_sni, reduce_rtt, request_timeout, udp_relay_mode, congestion_controller,
                   max_udp_relay_packet_size, max_open_streams, sni, fast_open, tfo, scv, "");
+    std::string pcs = trim(urlDecode(getUrlArg(addition, "pcs")));
+    if (pcs.empty())
+        pcs = trim(urlDecode(getUrlArg(addition, "pinSHA256")));
+    if (!pcs.empty())
+        node.Fingerprint = pcs;
+    std::string vcn = trim(urlDecode(getUrlArg(addition, "vcn")));
+    if (!vcn.empty())
+        node.ServerCertVerifyName = vcn;
+    std::string ech = trim(urlDecode(replaceAllDistinct(getUrlArg(addition, "ech"), "+", "%2B")));
+    if (!ech.empty())
+        node.EchConfig = ech;
+    std::string mport = getUrlArg(addition, "mport");
+    if (!mport.empty())
+        node.Mport = mport;
 }
 
 void explodeTUIC(std::string tuic, Proxy &node) {
@@ -2279,6 +2335,12 @@ void explodeStdAnyTLS(std::string anytls, Proxy &node) {
     node.PublicKey = public_key;
     node.ShortID = short_id;
     node.SupportX25519Mlkem768 = support_x25519mlkem768;
+    std::string vcn = trim(urlDecode(getUrlArg(addition, "vcn")));
+    if (!vcn.empty())
+        node.ServerCertVerifyName = vcn;
+    std::string ech = trim(urlDecode(replaceAllDistinct(getUrlArg(addition, "ech"), "+", "%2B")));
+    if (!ech.empty())
+        node.EchConfig = ech;
 }
 
 void explodeAnyTLS(std::string anytls, Proxy &node) {
@@ -2293,7 +2355,7 @@ void explodeAnyTLS(std::string anytls, Proxy &node) {
 }
 
 void explodeStdVLESS(std::string vless, Proxy &node) {
-    std::string add, port, uuid, sni, alpn, net = "tcp", type, mode, host, path, fingerprint, client_fingerprint, encryption, remarks, addition, flow, xtls, public_key, short_id, security, tls;
+    std::string add, port, uuid, sni, alpn, net = "tcp", type, mode, host, path, fingerprint, client_fingerprint, encryption, remarks, addition, flow, xtls, public_key, short_id, security, tls, pqv, vcn, ech, xhttp_mode;
     tribool tfo, scv, support_x25519mlkem768;
     std::string decoded, userinfo, hostinfo;
     string_array user_parts;
@@ -2377,6 +2439,9 @@ void explodeStdVLESS(std::string vless, Proxy &node) {
         flow = trim(urlDecode(getUrlArg(addition, "flow")));
         xtls = getUrlArg(addition, "xtls");
         public_key = trim(urlDecode(replaceAllDistinct(getUrlArg(addition, "pbk"), "+", "%2B")));
+        pqv = trim(urlDecode(replaceAllDistinct(getUrlArg(addition, "pqv"), "+", "%2B")));
+        vcn = trim(urlDecode(getUrlArg(addition, "vcn")));
+        ech = trim(urlDecode(replaceAllDistinct(getUrlArg(addition, "ech"), "+", "%2B")));
         security = toLower(trim(getUrlArg(addition, "security")));
         tls = toLower(trim(getUrlArg(addition, "tls")));
         short_id = trim(urlDecode(getUrlArg(addition, "sid")));
@@ -2412,6 +2477,13 @@ void explodeStdVLESS(std::string vless, Proxy &node) {
                 mode = getUrlArg(addition, "mode");
                 host = urlDecode(getUrlArg(addition, "authority")); // 读取 gRPC authority，用于导出 grpc-authority
                 break;
+            case "xhttp"_hash:
+            case "splithttp"_hash:
+                net = "xhttp";
+                host = urlDecode(getUrlArg(addition, "host"));
+                path = urlDecode(getUrlArg(addition, "path"));
+                xhttp_mode = toLower(trim(urlDecode(getUrlArg(addition, "mode"))));
+                break;
             case "quic"_hash:
                 type = getUrlArg(addition, "headerType");
                 host = urlDecode(getUrlArg(addition, strFind(addition, "sni") ? "sni" : "quicSecurity"));
@@ -2440,6 +2512,14 @@ void explodeStdVLESS(std::string vless, Proxy &node) {
         node.VlessEncryption = encryption;
     if (!flow.empty())
         node.FlowSet = true;
+    if (!pqv.empty())
+        node.RealityMldsa65Verify = pqv;
+    if (!vcn.empty())
+        node.ServerCertVerifyName = vcn;
+    if (!ech.empty())
+        node.EchConfig = ech;
+    if (!xhttp_mode.empty())
+        node.XhttpMode = xhttp_mode;
     node.SupportX25519Mlkem768 = support_x25519mlkem768;
 }
 
@@ -2635,11 +2715,15 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
             break;
         }
         case "socks5"_hash: //surge 3+ style socks5 proxy
+        case "socks5-tls"_hash:
+        {
+            bool socks_tls = (toLower(trim(configs[0])) == "socks5-tls");
+            std::string sni, alpn, fingerprint, client_fingerprint, vcn, ech;
             server = trim(configs[1]);
             port = trim(configs[2]);
             if(port == "0")
                 continue;
-            if(configs.size() >= 5)
+            if(configs.size() >= 5 && configs[3].find('=') == std::string::npos && configs[4].find('=') == std::string::npos)
             {
                 username = trim(configs[3]);
                 password = trim(configs[4]);
@@ -2650,9 +2734,33 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                 if(vArray.size() < 2)
                     continue;
                 itemName = trim(vArray[0]);
-                itemVal = trim(vArray[1]);
+                itemVal = trim(configs[i].substr(configs[i].find("=") + 1));
                 switch(hash_(itemName))
                 {
+                case "username"_hash:
+                    username = trimQuote(itemVal);
+                    break;
+                case "password"_hash:
+                    password = trimQuote(itemVal);
+                    break;
+                case "sni"_hash:
+                    sni = trimQuote(itemVal);
+                    break;
+                case "alpn"_hash:
+                    alpn = trimQuote(itemVal);
+                    break;
+                case "server-cert-fingerprint-sha256"_hash:
+                    fingerprint = itemVal;
+                    break;
+                case "server-cert-verify-name"_hash:
+                    vcn = trimQuote(itemVal);
+                    break;
+                case "client-fingerprint"_hash:
+                    client_fingerprint = trimQuote(itemVal);
+                    break;
+                case "ech-config"_hash:
+                    ech = trimQuote(itemVal);
+                    break;
                 case "udp-relay"_hash:
                     udp = itemVal;
                     break;
@@ -2670,7 +2778,15 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                 }
             }
             socksConstruct(node, SOCKS_DEFAULT_GROUP, remarks, server, port, username, password, udp, tfo, scv, underlying_proxy);
+            node.TLSSecure = socks_tls;
+            if(!sni.empty()) node.SNI = sni;
+            if(!alpn.empty()) node.Alpn = split(alpn, ",");
+            if(!fingerprint.empty()) node.Fingerprint = fingerprint;
+            if(!vcn.empty()) node.ServerCertVerifyName = vcn;
+            if(!client_fingerprint.empty()) node.ClientFingerprint = client_fingerprint;
+            if(!ech.empty()) node.EchConfig = ech;
             break;
+        }
         case "vmess"_hash: //surge 4+ style vmess proxy
         {
             server = trim(configs[1]);
@@ -2679,7 +2795,8 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                 continue;
             net = "tcp";
             method = "auto";
-            std::string sni;
+            std::string sni, alpn, fingerprint, client_fingerprint, vcn, ech;
+            tribool http_upgrade;
 
             for(i = 3; i < configs.size(); i++)
             {
@@ -2687,7 +2804,7 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                 if(vArray.size() < 2)
                     continue;
                 itemName = trim(vArray[0]);
-                itemVal = trim(vArray[1]);
+                itemVal = trim(configs[i].substr(configs[i].find("=") + 1));
                 switch(hash_(itemName))
                 {
                 case "username"_hash:
@@ -2698,6 +2815,9 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                     break;
                 case "ws"_hash:
                     net = itemVal == "true" ? "ws" : "tcp";
+                    break;
+                case "ws-http-upgrade"_hash:
+                    http_upgrade = itemVal;
                     break;
                 case "tls"_hash:
                     tls = itemVal == "true" ? "tls" : "";
@@ -2710,6 +2830,21 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                     break;
                 case "sni"_hash:
                     sni = itemVal;
+                    break;
+                case "alpn"_hash:
+                    alpn = trimQuote(itemVal);
+                    break;
+                case "server-cert-fingerprint-sha256"_hash:
+                    fingerprint = itemVal;
+                    break;
+                case "server-cert-verify-name"_hash:
+                    vcn = trimQuote(itemVal);
+                    break;
+                case "client-fingerprint"_hash:
+                    client_fingerprint = trimQuote(itemVal);
+                    break;
+                case "ech-config"_hash:
+                    ech = trimQuote(itemVal);
                     break;
                 case "ws-headers"_hash:
                     headers = split(trimQuote(itemVal), "|");
@@ -2748,6 +2883,12 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
             }
 
             vmessConstruct(node, V2RAY_DEFAULT_GROUP, remarks, server, port, "", id, aead, net, method, path, host, edge, tls, sni, udp, tfo, scv, tls13, underlying_proxy);
+            node.V2rayHttpUpgrade = http_upgrade;
+            if(!alpn.empty()) node.Alpn = split(alpn, ",");
+            if(!fingerprint.empty()) node.Fingerprint = fingerprint;
+            if(!vcn.empty()) node.ServerCertVerifyName = vcn;
+            if(!client_fingerprint.empty()) node.ClientFingerprint = client_fingerprint;
+            if(!ech.empty()) node.EchConfig = ech;
             break;
         }
         case "http"_hash: //http proxy
@@ -2825,6 +2966,9 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
             httpConstruct(node, HTTP_DEFAULT_GROUP, remarks, server, port, username, password, true, tfo, scv, tls13, underlying_proxy);
             break;
         case "trojan"_hash: // surge 4+ style trojan proxy
+        {
+            std::string sni, alpn, fingerprint, client_fingerprint, vcn, ech;
+            tribool http_upgrade;
             server = trim(configs[1]);
             port = trim(configs[2]);
             if(port == "0")
@@ -2835,14 +2979,52 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                 if(vArray.size() < 2)
                     continue;
                 itemName = trim(vArray[0]);
-                itemVal = trim(vArray[1]);
+                itemVal = trim(configs[i].substr(configs[i].find("=") + 1));
                 switch(hash_(itemName))
                 {
                 case "password"_hash:
                     password = itemVal;
                     break;
                 case "sni"_hash:
-                    host = itemVal;
+                    sni = trimQuote(itemVal);
+                    break;
+                case "alpn"_hash:
+                    alpn = trimQuote(itemVal);
+                    break;
+                case "ws"_hash:
+                    if(itemVal == "true")
+                        net = "ws";
+                    break;
+                case "ws-http-upgrade"_hash:
+                    http_upgrade = itemVal;
+                    break;
+                case "ws-path"_hash:
+                    path = trimQuote(itemVal);
+                    break;
+                case "ws-headers"_hash:
+                    headers = split(trimQuote(itemVal), "|");
+                    for(auto &y : headers)
+                    {
+                        header = split(trim(y), ":");
+                        if(header.size() != 2)
+                            continue;
+                        else if(regMatch(header[0], "(?i)host"))
+                            host = trimQuote(header[1]);
+                        else if(regMatch(header[0], "(?i)edge"))
+                            edge = trimQuote(header[1]);
+                    }
+                    break;
+                case "server-cert-fingerprint-sha256"_hash:
+                    fingerprint = itemVal;
+                    break;
+                case "server-cert-verify-name"_hash:
+                    vcn = trimQuote(itemVal);
+                    break;
+                case "client-fingerprint"_hash:
+                    client_fingerprint = trimQuote(itemVal);
+                    break;
+                case "ech-config"_hash:
+                    ech = trimQuote(itemVal);
                     break;
                 case "udp-relay"_hash:
                     udp = itemVal;
@@ -2863,9 +3045,20 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                     continue;
                 }
             }
-            trojanConstruct(node, TROJAN_DEFAULT_GROUP, remarks, server, port, password, "", host, "", true, udp, tfo, scv, tls13, underlying_proxy);
+            trojanConstruct(node, TROJAN_DEFAULT_GROUP, remarks, server, port, password, net, !host.empty() ? host : sni, path, true, udp, tfo, scv, tls13, underlying_proxy);
+            if(!sni.empty()) node.SNI = sni;
+            node.Edge = edge;
+            node.V2rayHttpUpgrade = http_upgrade;
+            if(!alpn.empty()) node.Alpn = split(alpn, ",");
+            if(!fingerprint.empty()) node.Fingerprint = fingerprint;
+            if(!vcn.empty()) node.ServerCertVerifyName = vcn;
+            if(!client_fingerprint.empty()) node.ClientFingerprint = client_fingerprint;
+            if(!ech.empty()) node.EchConfig = ech;
             break;
+        }
         case "snell"_hash:
+        {
+            std::string snell_mode;
             server = trim(configs[1]);
             port = trim(configs[2]);
             if(port == "0")
@@ -2889,6 +3082,9 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                 case "obfs-host"_hash:
                     host = itemVal;
                     break;
+                case "mode"_hash:
+                    snell_mode = itemVal;
+                    break;
                 case "udp-relay"_hash:
                     udp = itemVal;
                     break;
@@ -2910,7 +3106,10 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
             }
 
             snellConstruct(node, SNELL_DEFAULT_GROUP, remarks, server, port, password, plugin, host, to_int(version, 0), udp, tfo, scv, underlying_proxy);
+            if(!snell_mode.empty())
+                node.SnellMode = snell_mode;
             break;
+        }
         case "vless"_hash:
         {
             if(configs.size() < 3)
@@ -2920,7 +3119,8 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
             if(port == "0")
                 continue;
 
-            std::string sni, flow, public_key, short_id, alpn, mode = "gun", fingerprint, client_fingerprint, vless_encryption;
+            std::string sni, flow, public_key, short_id, alpn, mode = "gun", fingerprint, client_fingerprint, vless_encryption, mldsa65_verify, vcn, ech, xhttp_mode;
+            tribool http_upgrade;
             bool vless_tls = false;
             net = "tcp";
             uint32_t start_idx = 3;
@@ -2979,12 +3179,37 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                 case "short-id"_hash:
                     short_id = trimQuote(itemVal);
                     break;
+                case "reality-mldsa65-verify"_hash:
+                    mldsa65_verify = trimQuote(itemVal);
+                    break;
+                case "server-cert-verify-name"_hash:
+                    vcn = trimQuote(itemVal);
+                    break;
+                case "ech-config"_hash:
+                    ech = trimQuote(itemVal);
+                    break;
                 case "transport"_hash:
                     net = itemVal;
                     break;
                 case "ws"_hash:
                     if(itemVal == "true")
                         net = "ws";
+                    break;
+                case "ws-http-upgrade"_hash:
+                    http_upgrade = itemVal;
+                    break;
+                case "xhttp"_hash:
+                    if(itemVal == "true")
+                        net = "xhttp";
+                    break;
+                case "xhttp-path"_hash:
+                    path = trimQuote(itemVal);
+                    break;
+                case "xhttp-host"_hash:
+                    host = trimQuote(itemVal);
+                    break;
+                case "xhttp-mode"_hash:
+                    xhttp_mode = trimQuote(itemVal);
                     break;
                 case "ws-path"_hash:
                 case "path"_hash:
@@ -3053,8 +3278,17 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
             vlessConstruct(node, VLESS_DEFAULT_GROUP, remarks, server, port, id, sni, alpn, "", net, mode, host, path, fingerprint, flow, "", public_key, short_id, client_fingerprint, udp, tfo, scv, underlying_proxy);
             node.TLSSecure = vless_tls;
             node.Edge = edge;
+            node.V2rayHttpUpgrade = http_upgrade;
             if(!vless_encryption.empty())
                 node.VlessEncryption = vless_encryption;
+            if(!mldsa65_verify.empty())
+                node.RealityMldsa65Verify = mldsa65_verify;
+            if(!vcn.empty())
+                node.ServerCertVerifyName = vcn;
+            if(!ech.empty())
+                node.EchConfig = ech;
+            if(!xhttp_mode.empty())
+                node.XhttpMode = xhttp_mode;
             if(!flow.empty())
                 node.FlowSet = true;
             break;
@@ -3069,7 +3303,7 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
             if(port == "0")
                 continue;
 
-            std::string sni, obfs, obfs_password, down, ports, hop_interval, alpn, fingerprint;
+            std::string sni, obfs, obfs_password, down, ports, hop_interval, alpn, fingerprint, vcn, ech;
             uint32_t start_idx = 3;
             if(configs.size() >= 4 && configs[3].find('=') == std::string::npos)
             {
@@ -3098,6 +3332,16 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                 case "salamander-password"_hash:
                     obfs = "salamander";
                     obfs_password = trimQuote(itemVal);
+                    break;
+                case "gecko-password"_hash:
+                    obfs = "gecko";
+                    obfs_password = trimQuote(itemVal);
+                    break;
+                case "server-cert-verify-name"_hash:
+                    vcn = trimQuote(itemVal);
+                    break;
+                case "ech-config"_hash:
+                    ech = trimQuote(itemVal);
                     break;
                 case "port-hopping"_hash:
                 case "server-ports"_hash:
@@ -3133,8 +3377,11 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                 }
             }
             hysteria2Construct(node, HYSTERIA2_DEFAULT_GROUP, remarks, server, port, ports, "", down, password, obfs, obfs_password, sni, fingerprint, alpn, "", "", "", hop_interval, udp, tfo, scv, underlying_proxy);
+            if(!vcn.empty()) node.ServerCertVerifyName = vcn;
+            if(!ech.empty()) node.EchConfig = ech;
             break;
         }
+        case "tuic"_hash:
         case "tuic-v5"_hash:
         {
             if(configs.size() < 3)
@@ -3144,7 +3391,7 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
             if(port == "0")
                 continue;
 
-            std::string uuid, sni, alpn, fingerprint;
+            std::string uuid, sni, alpn, fingerprint, vcn, ech, ports, hop_interval;
             for(i = 3; i < configs.size(); i++)
             {
                 vArray = split(configs[i], "=");
@@ -3158,6 +3405,7 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                     uuid = trimQuote(itemVal);
                     break;
                 case "password"_hash:
+                case "token"_hash:
                     password = trimQuote(itemVal);
                     break;
                 case "sni"_hash:
@@ -3168,6 +3416,18 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                     break;
                 case "server-cert-fingerprint-sha256"_hash:
                     fingerprint = itemVal;
+                    break;
+                case "server-cert-verify-name"_hash:
+                    vcn = trimQuote(itemVal);
+                    break;
+                case "ech-config"_hash:
+                    ech = trimQuote(itemVal);
+                    break;
+                case "port-hopping"_hash:
+                    ports = replaceAllDistinct(trimQuote(itemVal), ";", ",");
+                    break;
+                case "port-hopping-interval"_hash:
+                    hop_interval = itemVal;
                     break;
                 case "skip-cert-verify"_hash:
                     scv = itemVal;
@@ -3184,6 +3444,10 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
             }
             tuicConstruct(node, TUIC_DEFAULT_GROUP, remarks, server, port, uuid, password, "", "", alpn, "", "", "", "", "", "", "", sni, "", tfo, scv, underlying_proxy);
             node.Fingerprint = fingerprint;
+            if(!vcn.empty()) node.ServerCertVerifyName = vcn;
+            if(!ech.empty()) node.EchConfig = ech;
+            if(!ports.empty()) node.Mport = ports;
+            if(!hop_interval.empty()) node.HopInterval = to_int(hop_interval, 0);
             break;
         }
         case "anytls"_hash:
@@ -3195,7 +3459,7 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
             if(port == "0")
                 continue;
 
-            std::string sni, alpn, fingerprint, client_fingerprint, idle_timeout, short_id;
+            std::string sni, alpn, fingerprint, client_fingerprint, idle_timeout, short_id, vcn, ech;
             uint32_t start_idx = 3;
             if(configs.size() >= 4 && configs[3].find('=') == std::string::npos)
             {
@@ -3223,6 +3487,12 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
                 case "server-cert-fingerprint-sha256"_hash:
                 case "tls-cert-sha256"_hash:
                     fingerprint = itemVal;
+                    break;
+                case "server-cert-verify-name"_hash:
+                    vcn = trimQuote(itemVal);
+                    break;
+                case "ech-config"_hash:
+                    ech = trimQuote(itemVal);
                     break;
                 case "client-fingerprint"_hash:
                 case "fp"_hash:
@@ -3260,6 +3530,8 @@ bool explodeSurge(std::string surge, std::vector<Proxy> &nodes)
             node.UDP = udp;
             node.PublicKey = public_key;
             node.ShortID = short_id;
+            if(!vcn.empty()) node.ServerCertVerifyName = vcn;
+            if(!ech.empty()) node.EchConfig = ech;
             break;
         }
         case "wireguard"_hash:
