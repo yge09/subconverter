@@ -74,13 +74,18 @@ const std::vector<UAProfile> UAMatchList = {
     {"Qv2ray","","","v2ray"},
     {"Shadowrocket","","","mixed"},
     {"Surfboard","","","surfboard"},
-    {"Surge","\\/([0-9.]+).*Mac","6.0","surge",false,6}, /// Surge Mac 6+
-    {"Surge","\\/([0-9.]+).*x86","906","surge",false,4}, /// Surge for Mac (supports VMess)
-    {"Surge","\\/([0-9.]+).*x86","368","surge",false,3}, /// Surge for Mac (supports new rule types and Shadowsocks without plugin)
-    {"Surge","\\/([0-9.]+)","3500","surge",false,6}, /// Surge iOS 6+
+    {"Surge","(?:Mac|-Mac).*\\/([0-9.]+)","6.0","surge",false,6}, /// Surge Mac/6.x or Surge Mac/<build>
+    {"Surge","\\/([0-9.]+).*(?:Mac|x86|arm64)","2900","surge",false,6}, /// Surge for Mac 6+ (build >= 2900)
+    {"Surge","\\/([0-9.]+).*Mac","6.0","surge",false,6}, /// Surge/6.x ... Mac
+    {"Surge","\\/([0-9.]+).*x86","906","surge",false,4}, /// Surge for Mac 4 (supports VMess)
+    {"Surge","\\/([0-9.]+).*x86","368","surge",false,3}, /// Surge for Mac 3
+    {"Surge","\\/([0-9.]+)","3400","surge",false,6}, /// Surge iOS 6+
     {"Surge","\\/([0-9.]+)","2000","surge",false,5}, /// Surge iOS 5+
     {"Surge","\\/([0-9.]+)","1419","surge",false,4}, /// Surge iOS 4 (first version)
     {"Surge","\\/([0-9.]+)","900","surge",false,3}, /// Surge iOS 3 (approx)
+    {"Surge","\\/([0-9.]+)","6.0","surge",false,6}, /// Surge/6.x
+    {"Surge","\\/([0-9.]+)","5.0","surge",false,5}, /// Surge/5.x
+    {"Surge","\\/([0-9.]+)","4.0","surge",false,4}, /// Surge/4.x
     {"Surge","","","surge",false,6}, /// fallback to latest Surge 6
     {"Trojan-Qt5","","","trojan"},
     {"V2rayU","","","v2ray"},
@@ -302,6 +307,39 @@ void checkExternalBase(const std::string &path, std::string &dest)
         dest = path;
 }
 
+static std::string firstHeaderToken(const std::string &value)
+{
+    string_size comma_pos = value.find(',');
+    return trim(comma_pos == std::string::npos ? value : value.substr(0, comma_pos));
+}
+
+static std::string resolveEffectiveManagedPrefix(const Request &request, const std::string &configured_prefix)
+{
+    bool is_default_loopback = configured_prefix.empty()
+        || startsWith(configured_prefix, "http://127.0.0.1")
+        || startsWith(configured_prefix, "http://localhost")
+        || startsWith(configured_prefix, "http://0.0.0.0");
+    if (!is_default_loopback || request.request_host.empty())
+        return configured_prefix;
+
+    std::string host = firstHeaderToken(request.request_host);
+    if (host.empty() || startsWith(host, "127.0.0.1") || startsWith(host, "localhost") || startsWith(host, "0.0.0.0"))
+        return configured_prefix;
+
+    std::string proto = toLower(firstHeaderToken(request.request_proto));
+    if (proto != "http" && proto != "https")
+    {
+        auto cf_visitor = request.headers.find("CF-Visitor");
+        if (cf_visitor != request.headers.end() && cf_visitor->second.find("https") != std::string::npos)
+            proto = "https";
+        else if (host.find(':') == std::string::npos || endsWith(host, ":443"))
+            proto = "https";
+        else
+            proto = "http";
+    }
+    return proto + "://" + host;
+}
+
 std::string subconverter(RESPONSE_CALLBACK_ARGS)
 {
     auto &argument = request.argument;
@@ -441,8 +479,9 @@ std::string subconverter(RESPONSE_CALLBACK_ARGS)
     ext.quanx_dev_id = !argDeviceID.empty() ? argDeviceID : global.quanXDevID;
     ext.enable_rule_generator = global.enableRuleGen;
     ext.overwrite_original_rules = global.overwriteOriginalRules;
+    std::string effective_managed_prefix = resolveEffectiveManagedPrefix(request, global.managedConfigPrefix);
     if(!argExpandRulesets)
-        ext.managed_config_prefix = global.managedConfigPrefix;
+        ext.managed_config_prefix = effective_managed_prefix;
 
     /// load external configuration
     if(argExternalConfig.empty())
@@ -756,9 +795,9 @@ std::string subconverter(RESPONSE_CALLBACK_ARGS)
 
     ProxyGroupConfigs dummy_group;
     std::vector<RulesetContent> dummy_ruleset;
-    std::string managed_url = base64Decode(getUrlArg(argument, "profile_data"));
+    std::string managed_url = urlSafeBase64Decode(getUrlArg(argument, "profile_data"));
     if(managed_url.empty())
-        managed_url = global.managedConfigPrefix + "/sub?" + joinArguments(argument);
+        managed_url = effective_managed_prefix + "/sub?" + joinArguments(argument);
 
     //std::cerr<<"Generate target: ";
     proxy = parseProxy(global.proxyConfig);
@@ -810,7 +849,7 @@ std::string subconverter(RESPONSE_CALLBACK_ARGS)
             if(argUpload)
                 uploadGist("surge" + argSurgeVer, argUploadPath, output_content, true);
 
-            if(global.writeManagedConfig && !global.managedConfigPrefix.empty())
+            if(global.writeManagedConfig && (!effective_managed_prefix.empty() || !managed_url.empty()))
                 output_content = "#!MANAGED-CONFIG " + managed_url + (interval ? " interval=" + std::to_string(interval) : "") \
                  + " strict=" + std::string(strict ? "true" : "false") + "\n\n" + output_content;
         }
@@ -827,7 +866,7 @@ std::string subconverter(RESPONSE_CALLBACK_ARGS)
         if(argUpload)
             uploadGist("surfboard", argUploadPath, output_content, true);
 
-        if(global.writeManagedConfig && !global.managedConfigPrefix.empty())
+        if(global.writeManagedConfig && (!effective_managed_prefix.empty() || !managed_url.empty()))
             output_content = "#!MANAGED-CONFIG " + managed_url + (interval ? " interval=" + std::to_string(interval) : "") \
                  + " strict=" + std::string(strict ? "true" : "false") + "\n\n" + output_content;
         break;

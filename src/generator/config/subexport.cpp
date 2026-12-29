@@ -1006,21 +1006,24 @@ static void appendSurgeAlpn(std::string &proxy, const string_array &alpn)
         proxy += ", alpn=" + alpn_str;
 }
 
-static void appendSurgeTLSParams(std::string &proxy, const Proxy &x, const tribool &scv, bool allow_client_fp, bool is_reality)
+static void appendSurgeTLSParams(std::string &proxy, const Proxy &x, const tribool &scv, bool allow_client_fp, bool is_reality, int surge_ver = 6)
 {
     if(!is_reality)
     {
         appendSurgeAlpn(proxy, x.Alpn);
         if(!scv.is_undef())
             proxy += ", skip-cert-verify=" + std::string(scv.get() ? "true" : "false");
-        if(!x.Fingerprint.empty())
+        if(!x.Fingerprint.empty() && surge_ver >= 4)
             proxy += ", server-cert-fingerprint-sha256=" + x.Fingerprint;
-        if(!x.ServerCertVerifyName.empty())
-            proxy += ", server-cert-verify-name=" + x.ServerCertVerifyName;
-        if(!x.EchConfig.empty())
-            proxy += ", ech-config=" + x.EchConfig;
+        if(surge_ver >= 6)
+        {
+            if(!x.ServerCertVerifyName.empty())
+                proxy += ", server-cert-verify-name=" + x.ServerCertVerifyName;
+            if(!x.EchConfig.empty())
+                proxy += ", ech-config=" + x.EchConfig;
+        }
     }
-    if(allow_client_fp)
+    if(allow_client_fp && surge_ver >= 6)
     {
         std::string mapped_fp = mapSurgeClientFingerprint(x.ClientFingerprint);
         if(!mapped_fp.empty() && !(is_reality && mapped_fp == "none"))
@@ -1141,7 +1144,7 @@ std::string proxyToSurge(std::vector<Proxy> &nodes, const std::string &base_conf
                 std::string vmess_sni = !x.ServerName.empty() ? x.ServerName : (!x.SNI.empty() ? x.SNI : host);
                 if(!vmess_sni.empty())
                     proxy += ", sni=" + vmess_sni;
-                appendSurgeTLSParams(proxy, x, scv, true, false);
+                appendSurgeTLSParams(proxy, x, scv, true, false, surge_ver);
             }
             switch(hash_(transproto))
             {
@@ -1201,7 +1204,7 @@ std::string proxyToSurge(std::vector<Proxy> &nodes, const std::string &base_conf
                 std::string socks_sni = !x.SNI.empty() ? x.SNI : x.ServerName;
                 if(!socks_sni.empty())
                     proxy += ", sni=" + socks_sni;
-                appendSurgeTLSParams(proxy, x, scv, true, false);
+                appendSurgeTLSParams(proxy, x, scv, true, false, surge_ver);
             }
             else if(!scv.is_undef())
                 proxy += ", skip-cert-verify=" + scv.get_str();
@@ -1227,7 +1230,7 @@ std::string proxyToSurge(std::vector<Proxy> &nodes, const std::string &base_conf
                 std::string https_sni = !x.SNI.empty() ? x.SNI : x.ServerName;
                 if(!https_sni.empty())
                     proxy += ", sni=" + https_sni;
-                appendSurgeTLSParams(proxy, x, scv, true, false);
+                appendSurgeTLSParams(proxy, x, scv, true, false, surge_ver);
             }
             udp = tribool();
             break;
@@ -1241,7 +1244,7 @@ std::string proxyToSurge(std::vector<Proxy> &nodes, const std::string &base_conf
             std::string trojan_sni = !x.SNI.empty() ? x.SNI : (!x.ServerName.empty() ? x.ServerName : host);
             if(!trojan_sni.empty())
                 proxy += ", sni=" + trojan_sni;
-            appendSurgeTLSParams(proxy, x, scv, true, false);
+            appendSurgeTLSParams(proxy, x, scv, true, false, surge_ver);
             switch(hash_(transproto))
             {
             case ""_hash:
@@ -1316,7 +1319,7 @@ std::string proxyToSurge(std::vector<Proxy> &nodes, const std::string &base_conf
                 proxy += ", download-bandwidth=" + std::to_string(x.DownSpeed);
             if(x.OBFS == "salamander" && !x.OBFSParam.empty())
                 proxy += ", salamander-password=" + x.OBFSParam;
-            else if(x.OBFS == "gecko" && !x.OBFSParam.empty())
+            else if(x.OBFS == "gecko" && !x.OBFSParam.empty() && surge_ver >= 6)
                 proxy += ", gecko-password=" + x.OBFSParam;
             std::string hy2_ports = !x.Mport.empty() ? x.Mport : x.Ports;
             if(!hy2_ports.empty() && hy2_ports != port && underlying_proxy.empty())
@@ -1328,8 +1331,9 @@ std::string proxyToSurge(std::vector<Proxy> &nodes, const std::string &base_conf
             if(!x.SNI.empty())
                 proxy += ", sni=" + x.SNI;
             // QUIC 协议忽略 client-fingerprint，但支持 alpn / skip-cert-verify / server-cert-verify-name / ech-config
-            appendSurgeTLSParams(proxy, x, scv, false, false);
+            appendSurgeTLSParams(proxy, x, scv, false, false, surge_ver);
             udp = tribool(); // Surge Hysteria2 原生支持 UDP
+            tfo = tribool(); // QUIC 协议无 TCP Fast Open
             break;
         }
         case ProxyType::TUIC:
@@ -1349,8 +1353,9 @@ std::string proxyToSurge(std::vector<Proxy> &nodes, const std::string &base_conf
             }
             if(!x.SNI.empty())
                 proxy += ", sni=" + x.SNI;
-            appendSurgeTLSParams(proxy, x, scv, false, false);
+            appendSurgeTLSParams(proxy, x, scv, false, false, surge_ver);
             udp = tribool(); // Surge TUIC 原生支持 UDP
+            tfo = tribool(); // QUIC 协议无 TCP Fast Open
             break;
         }
         case ProxyType::AnyTLS:
@@ -1360,14 +1365,14 @@ std::string proxyToSurge(std::vector<Proxy> &nodes, const std::string &base_conf
             proxy = "anytls, " + hostname + ", " + port + ", password=" + password;
             if(!x.SNI.empty())
                 proxy += ", sni=" + x.SNI;
-            appendSurgeTLSParams(proxy, x, scv, true, false);
+            appendSurgeTLSParams(proxy, x, scv, true, false, surge_ver);
             udp = tribool(); // Surge AnyTLS 原生支持 UDP
             tfo = tribool();
             break;
         }
         case ProxyType::VLESS:
         {
-            if(surge_ver < 3 && surge_ver != -3)
+            if(surge_ver < 6)
                 continue;
 
             std::string vless_uuid = !x.UUID.empty() ? x.UUID : id;
@@ -1421,7 +1426,7 @@ std::string proxyToSurge(std::vector<Proxy> &nodes, const std::string &base_conf
                     proxy += ", reality-mldsa65-verify=" + x.RealityMldsa65Verify;
                 proxy += ", sni=" + reality_sni;
                 // REALITY 支持 client-fingerprint，但不可与 ech-config / skip-cert-verify 混用
-                appendSurgeTLSParams(proxy, x, scv, true, true);
+                appendSurgeTLSParams(proxy, x, scv, true, true, surge_ver);
             }
             else if(tlssecure)
             {
@@ -1429,7 +1434,7 @@ std::string proxyToSurge(std::vector<Proxy> &nodes, const std::string &base_conf
                 std::string tls_sni = !x.SNI.empty() ? x.SNI : x.ServerName;
                 if(!tls_sni.empty())
                     proxy += ", sni=" + tls_sni;
-                appendSurgeTLSParams(proxy, x, scv, true, false);
+                appendSurgeTLSParams(proxy, x, scv, true, false, surge_ver);
             }
 
             // 5. 传输层参数（RAW / WebSocket / HTTPUpgrade / gRPC / XHTTP）
@@ -1498,7 +1503,7 @@ std::string proxyToSurge(std::vector<Proxy> &nodes, const std::string &base_conf
 
         if (underlying_proxy != "")
             proxy += ", underlying-proxy=" + underlying_proxy;
-        else
+        else if (surge_ver >= 5)
         {
             std::string surge_ip_ver = mapSurgeIpVersion(x.IpVersion);
             if(!surge_ip_ver.empty())

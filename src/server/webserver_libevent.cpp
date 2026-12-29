@@ -246,6 +246,18 @@ static void on_request(evhttp_request *req, void *args)
         default: break;
     }
     request.url = uri;
+    const char *xf_host = evhttp_find_header(req->input_headers, "X-Forwarded-Host");
+    const char *raw_host = evhttp_find_header(req->input_headers, "Host");
+    if (xf_host != nullptr && strlen(xf_host) > 0)
+        request.request_host = xf_host;
+    else if (raw_host != nullptr)
+        request.request_host = raw_host;
+    const char *xf_proto = evhttp_find_header(req->input_headers, "X-Forwarded-Proto");
+    const char *x_scheme = evhttp_find_header(req->input_headers, "X-Scheme");
+    if (xf_proto != nullptr && strlen(xf_proto) > 0)
+        request.request_proto = xf_proto;
+    else if (x_scheme != nullptr)
+        request.request_proto = x_scheme;
 
     struct evkeyval* kv = req->input_headers->tqh_first;
     while (kv)

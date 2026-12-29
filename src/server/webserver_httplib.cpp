@@ -39,6 +39,16 @@ static httplib::Server::Handler makeHandler(const responseRoute &rr)
         Response resp;
         req.method = request.method;
         req.url = request.path;
+        req.request_host = request.get_header_value("X-Forwarded-Host");
+        if (req.request_host.empty())
+        {
+            req.request_host = request.get_header_value("Host");
+        }
+        req.request_proto = request.get_header_value("X-Forwarded-Proto");
+        if (req.request_proto.empty())
+        {
+            req.request_proto = request.get_header_value("X-Scheme");
+        }
         for (auto &h: request.headers)
         {
             if (startsWith(h.first, "LOCAL_")

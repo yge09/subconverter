@@ -14,6 +14,8 @@ struct Request
 {
     std::string method;
     std::string url;
+    std::string request_host;
+    std::string request_proto;
     string_multimap argument;
     string_icase_map headers;
     std::string postdata;
